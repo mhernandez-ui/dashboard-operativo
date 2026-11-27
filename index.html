@@ -8,6 +8,8 @@
   <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <!-- Google Identity Services (SSO Corporativo) -->
+  <script src="https://accounts.google.com/gsi/client" async defer></script>
   
   <style>
     .tab-active { border-bottom: 2px solid #2563eb; color: #2563eb; font-weight: bold; }
@@ -28,22 +30,33 @@
 
   <div id="toastContainer" class="fixed top-4 right-4 z-[9999] flex flex-col gap-2 pointer-events-none"></div>
 
-  <div id="loginView" class="hidden flex-grow flex items-center justify-center bg-gray-200">
-    <div class="bg-white p-8 rounded shadow-lg w-full max-w-sm">
-      <div class="text-center mb-6">
-        <h2 class="text-2xl font-bold text-gray-800">Acceso Restringido</h2>
-        <p class="text-xs text-gray-500">Dashboard Operativo POS v2.0</p>
-      </div>
-      <div class="mb-4">
-        <label class="block text-xs font-bold text-gray-600 uppercase mb-1">Usuario</label>
-        <input type="text" id="loginUser" class="w-full p-2 border rounded outline-none" onkeydown="if(event.key === 'Enter') doLogin()">
-      </div>
+  <!-- PANTALLA DE LOGIN SSO CORPORATIVO -->
+  <div id="loginView" class="hidden flex-grow flex items-center justify-center bg-gray-200 p-4">
+    <div class="bg-white p-8 rounded-lg shadow-lg w-full max-w-sm text-center">
       <div class="mb-6">
-        <label class="block text-xs font-bold text-gray-600 uppercase mb-1">Contraseña</label>
-        <input type="password" id="loginPass" class="w-full p-2 border rounded outline-none" onkeydown="if(event.key === 'Enter') doLogin()">
+        <h2 class="text-2xl font-bold text-gray-800">Acceso Restringido</h2>
+        <p class="text-xs text-gray-500 mt-1">Dashboard Operativo POS v2.0</p>
+        <p class="text-[11px] text-blue-600 font-semibold mt-2 bg-blue-50 py-1 px-2 rounded inline-block">Exclusivo dominio @vat-c.com</p>
       </div>
-      <button id="loginBtn" onclick="doLogin()" class="w-full bg-blue-600 text-white font-bold py-2 rounded hover:bg-blue-700 transition">Ingresar al Sistema</button>
-      <p id="loginError" class="text-red-500 text-xs text-center mt-3 hidden"></p>
+      
+      <div class="flex justify-center my-4">
+        <div id="g_id_onload"
+             data-client_id="22479842695-luiifml5t1s4lqpiul2otg7m0mtm1l7q.apps.googleusercontent.com"
+             data-callback="handleCredentialResponse"
+             data-auto_prompt="false">
+        </div>
+        <div class="g_id_signin"
+             data-type="standard"
+             data-size="large"
+             data-theme="outline"
+             data-text="sign_in_with"
+             data-shape="rectangular"
+             data-logo_alignment="left">
+        </div>
+      </div>
+
+      <p id="loginStatus" class="text-blue-600 text-xs font-semibold mt-3 hidden">Verificando credenciales corporativas...</p>
+      <p id="loginError" class="text-red-500 text-xs font-semibold mt-3 hidden"></p>
     </div>
   </div>
 
@@ -241,12 +254,12 @@
     <div id="viewUsers" class="hidden pb-10">
       <div class="bg-white p-6 rounded shadow mb-6 border-t-4 border-purple-600">
         <div class="flex justify-between items-center mb-4">
-          <h2 class="text-lg font-bold text-gray-800">Directorio de Accesos</h2>
+          <h2 class="text-lg font-bold text-gray-800">Directorio de Accesos (SSO @vat-c.com)</h2>
           <button onclick="openUserModal()" class="bg-purple-600 text-white px-4 py-2 rounded shadow hover:bg-purple-700 font-bold text-xs">+ Nuevo Usuario</button>
         </div>
         <div class="overflow-x-auto">
           <table class="w-full text-left text-sm">
-            <thead class="bg-gray-100 border-b"><tr><th class="p-3">Usuario</th><th class="p-3">Nombre</th><th class="p-3">Rol</th><th class="p-3">Estatus</th><th class="p-3">Acción</th></tr></thead>
+            <thead class="bg-gray-100 border-b"><tr><th class="p-3">Correo Corporativo</th><th class="p-3">Nombre</th><th class="p-3">Rol</th><th class="p-3">Estatus</th><th class="p-3">Acción</th></tr></thead>
             <tbody id="userTableBody"></tbody>
           </table>
         </div>
@@ -254,13 +267,19 @@
     </div>
   </div>
 
+  <!-- MODAL GESTIÓN DE USUARIOS (ADAPTADO A SSO) -->
   <div id="userModal" class="hidden fixed inset-0 bg-black bg-opacity-50 z-[9999] flex items-center justify-center p-4">
     <div class="bg-white p-6 rounded shadow-xl w-full max-w-md">
-      <h3 class="text-lg font-bold mb-4 border-b pb-2">Gestión de Credencial</h3>
+      <h3 class="text-lg font-bold mb-4 border-b pb-2">Gestión de Credencial SSO</h3>
       <input type="hidden" id="uOriginalName">
-      <div class="mb-3"><label class="block text-xs font-bold text-gray-600 uppercase mb-1">Usuario (Login)</label><input type="text" id="uUser" class="w-full p-2 border rounded outline-none"></div>
-      <div class="mb-3"><label class="block text-xs font-bold text-gray-600 uppercase mb-1">Contraseña</label><input type="password" id="uPass" placeholder="••••••••" class="w-full p-2 border rounded outline-none"></div>
-      <div class="mb-3"><label class="block text-xs font-bold text-gray-600 uppercase mb-1">Nombre y Apellido</label><input type="text" id="uName" class="w-full p-2 border rounded outline-none"></div>
+      <div class="mb-3">
+        <label class="block text-xs font-bold text-gray-600 uppercase mb-1">Correo Corporativo (@vat-c.com)</label>
+        <input type="email" id="uUser" placeholder="ejemplo@vat-c.com" class="w-full p-2 border rounded outline-none">
+      </div>
+      <div class="mb-3">
+        <label class="block text-xs font-bold text-gray-600 uppercase mb-1">Nombre y Apellido</label>
+        <input type="text" id="uName" class="w-full p-2 border rounded outline-none">
+      </div>
       <div class="grid grid-cols-2 gap-4 mb-6">
         <div><label class="block text-xs font-bold text-gray-600 uppercase mb-1">Rol</label><select id="uRole" class="w-full p-2 border rounded outline-none"><option value="Soporte">Soporte</option><option value="Coordinador">Coordinador</option><option value="Maestro">Maestro</option></select></div>
         <div><label class="block text-xs font-bold text-gray-600 uppercase mb-1">Estatus</label><select id="uStatus" class="w-full p-2 border rounded outline-none"><option value="Activo">Activo</option><option value="Bloqueado">Bloqueado</option></select></div>
@@ -273,10 +292,10 @@
   </div>
 
   <script>
-    // ⚠️ REEMPLAZA ESTA URL CON TU NUEVA API DE DESARROLLO
+    // ⚠️ REEMPLAZA ESTA URL CON LA NUEVA IMPLEMENTACIÓN DE TU Code.gs CON SSO
     const API_URL = 'https://script.google.com/macros/s/AKfycby2OLcBZFbZY3Y3IhGOiYSkvWnG0m3DqmEXnz70tQJLV6gQY_awFTLbuPPUDcozcNUh/exec';
 
-    let currentUser = null, rawData = [], filteredData = [], chartsLoaded = false, masterDateRef = new Date(0);
+    let currentUser = null, ssoToken = null, rawData = [], filteredData = [], chartsLoaded = false, masterDateRef = new Date(0);
     let currentTab = 'general', trendsNeedUpdate = false;
     let chartPropInst, chartOpInst, chartModInst, chartNetInst, chartBancInst, chartProcInst;
     let chartTrends24hInst, chartTrends30dInst, chartTrendsNetInst;
@@ -297,32 +316,79 @@
     };
 
     function checkSession() {
-      let session = localStorage.getItem('pos_session');
-      if(session) { currentUser = JSON.parse(session); showApp(); } 
-      else { document.getElementById('loadingOverlay').style.display = 'none'; document.getElementById('loginView').style.display = 'flex'; }
+      let savedUser = sessionStorage.getItem('pos_session');
+      let savedToken = sessionStorage.getItem('pos_sso_token');
+      if(savedUser && savedToken) {
+        currentUser = JSON.parse(savedUser);
+        ssoToken = savedToken;
+        showApp();
+      } else {
+        document.getElementById('loadingOverlay').style.display = 'none';
+        document.getElementById('loginView').style.display = 'flex';
+      }
     }
 
-    async function doLogin() {
-      let u = document.getElementById('loginUser').value.trim(), p = document.getElementById('loginPass').value.trim();
-      let err = document.getElementById('loginError'), btn = document.getElementById('loginBtn');
-      if(!u || !p) { err.innerText = "Ingresa usuario y contraseña"; err.style.display = 'block'; return; }
-      btn.innerText = "Verificando..."; err.style.display = 'none'; btn.disabled = true;
+    // Callback ejecutado automáticamente por Google Sign-In
+    async function handleCredentialResponse(response) {
+      let idToken = response.credential;
+      let err = document.getElementById('loginError');
+      let status = document.getElementById('loginStatus');
+      err.style.display = 'none';
+      status.style.display = 'block';
+
       try {
-        let res = await fetch(API_URL, { method: 'POST', headers: {'Content-Type': 'text/plain'}, body: JSON.stringify({action: 'login', username: u, password: p}) });
+        let res = await fetch(API_URL, {
+          method: 'POST',
+          headers: {'Content-Type': 'text/plain'},
+          body: JSON.stringify({ action: 'ssoLogin', token: idToken })
+        });
         let data = await res.json();
-        if(data.success) { localStorage.setItem('pos_session', JSON.stringify(data.user)); currentUser = data.user; showApp(); } 
-        else { err.innerText = data.error; err.style.display = 'block'; }
-      } catch(e) { err.innerText = "Error de conexión con el servidor."; err.style.display = 'block'; }
-      btn.innerText = "Ingresar al Sistema"; btn.disabled = false;
+
+        if(data.success) {
+          ssoToken = idToken;
+          currentUser = data.user;
+          sessionStorage.setItem('pos_sso_token', ssoToken);
+          sessionStorage.setItem('pos_session', JSON.stringify(currentUser));
+          status.style.display = 'none';
+          showApp();
+        } else {
+          status.style.display = 'none';
+          err.innerText = data.message || data.error || "Acceso denegado.";
+          err.style.display = 'block';
+        }
+      } catch(e) {
+        status.style.display = 'none';
+        err.innerText = "Error de conexión con el servidor.";
+        err.style.display = 'block';
+      }
     }
 
-    function doLogout() { localStorage.removeItem('pos_session'); location.reload(); }
+    function handleAuthError(result) {
+      if (result && result.error === 'UNAUTHORIZED') {
+        alert("Tu sesión corporativa expiró o no es válida. Inicia sesión nuevamente.");
+        doLogout();
+        return true;
+      }
+      return false;
+    }
+
+    function doLogout() {
+      sessionStorage.removeItem('pos_session');
+      sessionStorage.removeItem('pos_sso_token');
+      if (window.google && google.accounts && google.accounts.id) {
+        google.accounts.id.disableAutoSelect();
+      }
+      location.reload();
+    }
 
     function showApp() {
-      document.getElementById('loginView').style.display = 'none'; document.getElementById('appView').style.display = 'flex';
-      document.getElementById('userNameDisplay').innerText = currentUser.nombre; document.getElementById('userRoleDisplay').innerText = currentUser.rol;
+      document.getElementById('loginView').style.display = 'none';
+      document.getElementById('appView').style.display = 'flex';
+      document.getElementById('userNameDisplay').innerText = currentUser.nombre;
+      document.getElementById('userRoleDisplay').innerText = currentUser.rol;
       if(currentUser.rol === 'Soporte') document.getElementById('btnConsolidate').style.display = 'none';
-      if(currentUser.rol === 'Maestro') document.getElementById('tabUsers').style.display = 'inline-block'; else document.getElementById('tabUsers').style.display = 'none';
+      if(currentUser.rol === 'Maestro') document.getElementById('tabUsers').style.display = 'inline-block';
+      else document.getElementById('tabUsers').style.display = 'none';
       startDataStream(false);
     }
 
@@ -335,8 +401,10 @@
 
     async function startDataStream(isConsolidating = false) {
       try {
-        let targetUrl = `${API_URL}?action=read&t=${Date.now()}`;
+        let targetUrl = `${API_URL}?action=read&token=${encodeURIComponent(ssoToken)}&t=${Date.now()}`;
         let result = await fetchWithRetry(targetUrl, 3);
+        if (handleAuthError(result)) return;
+
         if (!result.success && result.needsConsolidation) {
            document.getElementById('loadingOverlay').style.display = 'none';
            if(currentUser.rol !== 'Soporte') { showToast("La base de datos está vacía. Ejecutando primera consolidación...", "yellow"); startConsolidation(); } 
@@ -345,7 +413,6 @@
 
         rawData = result.data || []; masterDateRef = new Date(0); 
         
-        // OPTIMIZACIÓN EXTREMA: Preprocesamiento de fechas una sola vez.
         rawData.forEach(item => {
           item.estadoInfo = { name: "Desconocido", iso: null }; item.latNum = null; item.lngNum = null;
           if(item.loc) { let c = item.loc.replace(/"/g, "").split(","); if(c.length === 2) { item.latNum = parseFloat(c[0]); item.lngNum = parseFloat(c[1]); item.estadoInfo = getStateInfo(item.latNum, item.lngNum); } }
@@ -370,8 +437,10 @@
       document.getElementById('btnConsolidate').disabled = true; document.getElementById('btnConsolidate').innerText = "Sincronizando...";
       showToast("🔄 Sincronizando con Google Drive en segundo plano. Puedes seguir usando el dashboard con normalidad.", "blue", 10000);
       try {
-        let targetUrl = `${API_URL}?action=consolidate&t=${Date.now()}`;
+        let targetUrl = `${API_URL}?action=consolidate&token=${encodeURIComponent(ssoToken)}&t=${Date.now()}`;
         let response = await fetch(targetUrl, { redirect: 'follow' }); let result = await response.json();
+        if (handleAuthError(result)) return;
+
         if (result.success) { showToast("✅ Consolidación exitosa. Refrescando pantalla...", "green"); startDataStream(false); } 
         else { showToast("❌ Error consolidando: " + result.error, "red"); }
       } catch (e) { showToast("❌ Error de red durante la consolidación.", "red"); }
@@ -381,7 +450,10 @@
     async function loadUsers() {
       if(currentUser.rol !== 'Maestro') return;
       try {
-        let res = await fetch(API_URL, { method: 'POST', headers: {'Content-Type':'text/plain'}, body: JSON.stringify({action: 'getUsers'}) }); let result = await res.json();
+        let res = await fetch(API_URL, { method: 'POST', headers: {'Content-Type':'text/plain'}, body: JSON.stringify({action: 'getUsers', token: ssoToken}) });
+        let result = await res.json();
+        if (handleAuthError(result)) return;
+
         if(result.success) {
           let tb = document.getElementById('userTableBody'); tb.innerHTML = '';
           result.data.forEach(u => {
@@ -393,19 +465,31 @@
       } catch(e) { showToast("Error cargando usuarios", "red"); }
     }
 
-    function openUserModal() { document.getElementById('uOriginalName').value = ''; document.getElementById('uUser').value = ''; document.getElementById('uPass').value = ''; document.getElementById('uName').value = ''; document.getElementById('uRole').value = 'Soporte'; document.getElementById('uStatus').value = 'Activo'; document.getElementById('userModal').style.display = 'flex'; }
-    function editUser(u, n, r, s) { document.getElementById('uOriginalName').value = u; document.getElementById('uUser').value = u; document.getElementById('uPass').value = ''; document.getElementById('uName').value = n; document.getElementById('uRole').value = r; document.getElementById('uStatus').value = s; document.getElementById('userModal').style.display = 'flex'; }
+    function openUserModal() { document.getElementById('uOriginalName').value = ''; document.getElementById('uUser').value = ''; document.getElementById('uName').value = ''; document.getElementById('uRole').value = 'Soporte'; document.getElementById('uStatus').value = 'Activo'; document.getElementById('userModal').style.display = 'flex'; }
+    function editUser(u, n, r, s) { document.getElementById('uOriginalName').value = u; document.getElementById('uUser').value = u; document.getElementById('uName').value = n; document.getElementById('uRole').value = r; document.getElementById('uStatus').value = s; document.getElementById('userModal').style.display = 'flex'; }
     async function saveUser() {
-      let obj = { username: document.getElementById('uUser').value.trim(), password: document.getElementById('uPass').value.trim(), nombre: document.getElementById('uName').value.trim(), rol: document.getElementById('uRole').value, estatus: document.getElementById('uStatus').value };
+      let email = document.getElementById('uUser').value.trim().toLowerCase();
+      let obj = { username: email, password: 'SSO', nombre: document.getElementById('uName').value.trim(), rol: document.getElementById('uRole').value, estatus: document.getElementById('uStatus').value };
       if(!obj.username || !obj.nombre) return alert("Completa los campos obligatorios");
-      let original = document.getElementById('uOriginalName').value; if(original && original !== obj.username) { alert("No puedes cambiar el Login. Crea un usuario nuevo."); return; }
+      if(!obj.username.endsWith('@vat-c.com')) return alert("El correo debe pertenecer al dominio @vat-c.com");
+      let original = document.getElementById('uOriginalName').value; if(original && original !== obj.username) { alert("No puedes cambiar el correo. Crea un usuario nuevo."); return; }
       document.getElementById('userModal').style.display = 'none'; showToast("Guardando credencial...", "blue");
-      try { let res = await fetch(API_URL, { method: 'POST', headers: {'Content-Type':'text/plain'}, body: JSON.stringify({action: 'saveUser', user: obj}) }); let result = await res.json(); if(result.success) { showToast("Usuario guardado exitosamente", "green"); loadUsers(); } else showToast("Error: " + result.error, "red"); } catch(e) { showToast("Error de conexión", "red"); }
+      try {
+        let res = await fetch(API_URL, { method: 'POST', headers: {'Content-Type':'text/plain'}, body: JSON.stringify({action: 'saveUser', token: ssoToken, user: obj}) });
+        let result = await res.json();
+        if (handleAuthError(result)) return;
+        if(result.success) { showToast("Usuario guardado exitosamente", "green"); loadUsers(); } else showToast("Error: " + (result.message || result.error), "red");
+      } catch(e) { showToast("Error de conexión", "red"); }
     }
     async function deleteUser(u) {
       if(!confirm(`¿Estás seguro de eliminar el acceso a: ${u}?`)) return; if(u === currentUser.username) { alert("No puedes eliminarte a ti mismo."); return; }
       showToast("Eliminando...", "blue");
-      try { let res = await fetch(API_URL, { method: 'POST', headers: {'Content-Type':'text/plain'}, body: JSON.stringify({action: 'deleteUser', username: u}) }); let result = await res.json(); if(result.success) { showToast("Usuario eliminado", "green"); loadUsers(); } else showToast("Error: " + result.error, "red"); } catch(e) { showToast("Error de conexión", "red"); }
+      try {
+        let res = await fetch(API_URL, { method: 'POST', headers: {'Content-Type':'text/plain'}, body: JSON.stringify({action: 'deleteUser', token: ssoToken, username: u}) });
+        let result = await res.json();
+        if (handleAuthError(result)) return;
+        if(result.success) { showToast("Usuario eliminado", "green"); loadUsers(); } else showToast("Error: " + (result.message || result.error), "red");
+      } catch(e) { showToast("Error de conexión", "red"); }
     }
 
     function fmtNum(num) { return Number(num).toLocaleString('es-VE'); }
@@ -434,7 +518,6 @@
       filteredData = rawData.filter(i => {
         let ok = (fProp === "All" || i.propiedad === fProp) && (fBanc === "All" || i.banco === fBanc) && (fProc === "All" || i.proc === fProc) && (fStat === "All" || i.status === fStat) && (fNet === "All" || (i.net && i.net.toUpperCase().includes(fNet))) && (fOp === "All" || i.operadora === fOp) && (fMod === "All" || i.model === fMod) && (fState === "All" || i.estadoInfo.name === fState) && (selectedDeps.size === 0 || selectedDeps.has(i.deployment));
         if (ok) {
-          // OPTIMIZACIÓN: Solo validamos con variables enteras o strings pre-procesados, sin instanciar 'new Date()'
           if(i.onlineTime) { 
             if(i.onlineDateString === masterDateString) activosHoy++; 
             if(((masterTime - i.onlineTime) / 86400000) > 30) inactivos30++; 
@@ -449,7 +532,6 @@
       drawTablesAndGeoChart(filteredData); 
       updateInteractiveCharts(filteredData);
       
-      // RENDERIZADO PEREZOSO (LAZY LOADING)
       trendsNeedUpdate = true;
       if (currentTab === 'trends') {
         updateTrendsCharts(filteredData);
@@ -489,7 +571,6 @@
       }
 
       data.forEach(t => {
-        // OPTIMIZACIÓN: Se usa la variable en caché t.onlineDateKey en vez de calcular la fecha en tiempo real
         if(t.onlineTime) {
           if(daysMap.has(t.onlineDateKey)) {
              let obj = daysMap.get(t.onlineDateKey); obj.total++;
@@ -623,7 +704,6 @@
       if(t === 'radius' && rawData.length > 0) initRadiusMap();
       if(t === 'users') loadUsers();
       
-      // Si entramos a Tendencias y la bandera de actualización está activa, graficamos
       if(t === 'trends' && trendsNeedUpdate) {
         updateTrendsCharts(filteredData);
         trendsNeedUpdate = false;
