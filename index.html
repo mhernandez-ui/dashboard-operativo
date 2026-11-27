@@ -8,7 +8,6 @@
   <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
-  <!-- Google Identity Services (SSO Corporativo) -->
   <script src="https://accounts.google.com/gsi/client" async defer></script>
   
   <style>
@@ -162,22 +161,42 @@
       </div>
     </div>
 
+    <!-- CONSULTA INDIVIDUAL + CONSULTA EN VIVO TOMS API -->
     <div id="viewIndividual" class="hidden pb-10">
       <div class="bg-white p-6 rounded shadow mb-6">
         <h2 class="text-lg font-bold mb-4">Buscar Terminal</h2>
-        <div class="flex gap-4">
-          <input type="text" id="searchInput" placeholder="Ingrese el Serial (Device SN)..." class="border p-2 rounded w-full md:w-1/2 outline-none">
-          <button onclick="searchTerminal()" class="bg-green-600 text-white px-6 py-2 rounded shadow hover:bg-green-700">Buscar</button>
+        <div class="flex flex-col md:flex-row gap-3">
+          <input type="text" id="searchInput" placeholder="Ingrese el Serial (Device SN)..." class="border p-2 rounded w-full md:w-1/2 outline-none" onkeydown="if(event.key === 'Enter') searchTerminal()">
+          <button onclick="searchTerminal()" class="bg-green-600 text-white px-6 py-2 rounded shadow hover:bg-green-700 font-medium">Buscar en Base Local</button>
+          <button id="btnTomsLive" onclick="queryTomsLive()" class="bg-blue-600 text-white px-6 py-2 rounded shadow hover:bg-blue-700 font-semibold transition">⚡ Consultar en Vivo (TOMS)</button>
         </div>
-        <p id="searchError" class="text-red-500 mt-2 hidden">Terminal no encontrado.</p>
+        <p id="searchError" class="text-red-500 mt-2 hidden text-sm font-semibold">Terminal no encontrado en la base local.</p>
+        <p id="tomsLiveError" class="text-red-500 mt-2 hidden text-sm font-semibold"></p>
       </div>
+
+      <!-- TARJETA DE RESULTADOS EN VIVO (TOMS API) -->
+      <div id="tomsLiveCard" class="hidden bg-white p-6 rounded shadow mb-6 border-t-4 border-blue-600">
+        <div class="flex flex-col md:flex-row justify-between items-start md:items-center border-b pb-3 mb-4 gap-2">
+          <div>
+            <h3 class="text-lg font-bold text-blue-700 flex items-center gap-2">⚡ Telemetría en Tiempo Real (Newland TOMS)</h3>
+            <p id="tomsLiveTime" class="text-xs text-gray-500"></p>
+          </div>
+          <button onclick="document.getElementById('tomsLiveCard').style.display='none'" class="text-xs text-gray-500 hover:text-gray-800 border px-2 py-1 rounded">Ocultar</button>
+        </div>
+        <div id="tomsLiveGrid" class="grid grid-cols-1 md:grid-cols-3 gap-3 text-sm"></div>
+        <details class="mt-4">
+          <summary class="text-xs text-blue-600 cursor-pointer font-semibold">Ver respuesta JSON completa</summary>
+          <pre id="tomsLiveRaw" class="mt-2 bg-gray-900 text-green-400 p-3 rounded text-xs overflow-x-auto max-h-64"></pre>
+        </details>
+      </div>
+
       <div id="terminalCard" class="hidden grid grid-cols-1 md:grid-cols-2 gap-6">
         <div class="bg-white p-6 rounded shadow">
           <div id="incidenciaAlertBox" class="hidden mb-4 p-3 border border-red-400 rounded shadow-sm blink-bg">
             <p class="text-sm text-red-800 font-bold uppercase mb-1 flex items-center gap-1">⚠️ ATENCIÓN: INCIDENCIA REPORTADA</p>
             <ul id="incidenciaList" class="list-disc pl-5 text-sm text-red-700 font-semibold"></ul>
           </div>
-          <h3 class="text-xl font-bold text-gray-700 border-b pb-2 mb-4">Información Técnica</h3>
+          <h3 class="text-xl font-bold text-gray-700 border-b pb-2 mb-4">Información Técnica (Base Local)</h3>
           <p><strong>Procesadora:</strong> <span id="indProc"></span></p>
           <p><strong>Comercio:</strong> <span id="indMerchant"></span></p>
           <p><strong>Estatus Transaccional:</strong> <span id="indTxStatus"></span></p>
@@ -267,7 +286,7 @@
     </div>
   </div>
 
-  <!-- MODAL GESTIÓN DE USUARIOS (ADAPTADO A SSO) -->
+  <!-- MODAL GESTIÓN DE USUARIOS -->
   <div id="userModal" class="hidden fixed inset-0 bg-black bg-opacity-50 z-[9999] flex items-center justify-center p-4">
     <div class="bg-white p-6 rounded shadow-xl w-full max-w-md">
       <h3 class="text-lg font-bold mb-4 border-b pb-2">Gestión de Credencial SSO</h3>
@@ -292,7 +311,7 @@
   </div>
 
   <script>
-    // ⚠️ REEMPLAZA ESTA URL CON LA NUEVA IMPLEMENTACIÓN DE TU Code.gs CON SSO
+    // ⚠️ REEMPLAZA ESTA URL CON LA NUEVA IMPLEMENTACIÓN DE TU Code.gs
     const API_URL = 'https://script.google.com/macros/s/AKfycby2OLcBZFbZY3Y3IhGOiYSkvWnG0m3DqmEXnz70tQJLV6gQY_awFTLbuPPUDcozcNUh/exec';
 
     let currentUser = null, ssoToken = null, rawData = [], filteredData = [], chartsLoaded = false, masterDateRef = new Date(0);
@@ -328,7 +347,6 @@
       }
     }
 
-    // Callback ejecutado automáticamente por Google Sign-In
     async function handleCredentialResponse(response) {
       let idToken = response.credential;
       let err = document.getElementById('loginError');
@@ -445,6 +463,69 @@
         else { showToast("❌ Error consolidando: " + result.error, "red"); }
       } catch (e) { showToast("❌ Error de red durante la consolidación.", "red"); }
       document.getElementById('btnConsolidate').disabled = false; document.getElementById('btnConsolidate').innerText = "Re-escanear y Consolidar";
+    }
+
+    // --- CONSULTA EN VIVO TOMS API ---
+    async function queryTomsLive() {
+      const sn = document.getElementById('searchInput').value.trim();
+      const errEl = document.getElementById('tomsLiveError');
+      const cardEl = document.getElementById('tomsLiveCard');
+      const btn = document.getElementById('btnTomsLive');
+
+      errEl.style.display = 'none';
+      if (!sn) {
+        errEl.innerText = "Ingresa un número de serial (SN) para consultar en vivo.";
+        errEl.style.display = 'block';
+        return;
+      }
+
+      btn.disabled = true;
+      btn.innerText = "⏳ Consultando TOMS...";
+
+      try {
+        const url = `${API_URL}?action=tomsDetail&sn=${encodeURIComponent(sn)}&token=${encodeURIComponent(ssoToken)}&t=${Date.now()}`;
+        const res = await fetch(url, { redirect: 'follow' });
+        const result = await res.json();
+        if (handleAuthError(result)) return;
+
+        if (!result.success) {
+          errEl.innerText = "Error TOMS: " + (result.error || "No se pudo obtener la información.");
+          errEl.style.display = 'block';
+          cardEl.style.display = 'none';
+        } else {
+          renderTomsLiveCard(result);
+        }
+      } catch (e) {
+        errEl.innerText = "Error de conexión al consultar la API de TOMS.";
+        errEl.style.display = 'block';
+      } finally {
+        btn.disabled = false;
+        btn.innerText = "⚡ Consultar en Vivo (TOMS)";
+      }
+    }
+
+    function renderTomsLiveCard(result) {
+      const cardEl = document.getElementById('tomsLiveCard');
+      const gridEl = document.getElementById('tomsLiveGrid');
+      const rawEl = document.getElementById('tomsLiveRaw');
+      document.getElementById('tomsLiveTime').innerText = `Consultado en vivo: ${result.queriedAt || ''}`;
+
+      const payload = (result.data && result.data.data) ? result.data.data : result.data;
+      gridEl.innerHTML = '';
+
+      if (payload && typeof payload === 'object') {
+        Object.entries(payload).forEach(([key, val]) => {
+          if (val === null || val === undefined || val === '') return;
+          const displayVal = (typeof val === 'object') ? JSON.stringify(val) : String(val);
+          const item = document.createElement('div');
+          item.className = "bg-gray-50 p-2.5 rounded border border-gray-200";
+          item.innerHTML = `<p class="text-[10px] font-bold text-gray-400 uppercase truncate">${key}</p><p class="text-xs font-semibold text-gray-800 break-words mt-0.5">${displayVal}</p>`;
+          gridEl.appendChild(item);
+        });
+      }
+
+      rawEl.textContent = JSON.stringify(result.data, null, 2);
+      cardEl.style.display = 'block';
     }
 
     async function loadUsers() {
