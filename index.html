@@ -62,7 +62,7 @@
   <div id="appView" class="hidden flex-grow flex flex-col p-4 md:p-6 overflow-y-auto">
     <div id="loadingOverlay">
       <div class="w-12 h-12 border-4 border-blue-500 border-t-transparent rounded-full animate-spin mb-4"></div>
-      <p class="font-bold text-gray-700">Cargando base de datos...</p>
+      <p class="font-bold text-gray-700">Cargando bases de datos (Credicard + Platco)...</p>
     </div>
 
     <div class="flex flex-col md:flex-row justify-between items-start md:items-center mb-6 bg-white p-4 rounded shadow border border-gray-200 gap-4 flex-shrink-0">
@@ -407,7 +407,7 @@
       if(currentUser.rol === 'Soporte') document.getElementById('btnConsolidate').style.display = 'none';
       if(currentUser.rol === 'Maestro') document.getElementById('tabUsers').style.display = 'inline-block';
       else document.getElementById('tabUsers').style.display = 'none';
-      startDataStream(false);
+      startDataStream();
     }
 
     async function fetchWithRetry(url, retries = 3) {
@@ -417,19 +417,35 @@
       }
     }
 
-    async function startDataStream(isConsolidating = false) {
+    // --- DESCARGA EN PARALELO DE CREDICARD Y PLATCO ---
+    async function startDataStream() {
       try {
-        let targetUrl = `${API_URL}?action=read&token=${encodeURIComponent(ssoToken)}&t=${Date.now()}`;
-        let result = await fetchWithRetry(targetUrl, 3);
-        if (handleAuthError(result)) return;
+        const ts = Date.now();
+        const urlCred = `${API_URL}?action=read&proc=credicard&token=${encodeURIComponent(ssoToken)}&t=${ts}`;
+        const urlPlat = `${API_URL}?action=read&proc=platco&token=${encodeURIComponent(ssoToken)}&t=${ts}`;
 
-        if (!result.success && result.needsConsolidation) {
+        const [resCred, resPlat] = await Promise.all([
+          fetchWithRetry(urlCred, 3),
+          fetchWithRetry(urlPlat, 3)
+        ]);
+
+        if (handleAuthError(resCred) || handleAuthError(resPlat)) return;
+
+        if ((!resCred.success && resCred.needsConsolidation) || (!resPlat.success && resPlat.needsConsolidation)) {
            document.getElementById('loadingOverlay').style.display = 'none';
-           if(currentUser.rol !== 'Soporte') { showToast("La base de datos está vacía. Ejecutando primera consolidación...", "yellow"); startConsolidation(); } 
-           else { alert("La base de datos no ha sido inicializada. Contacta al administrador."); } return;
+           if(currentUser.rol !== 'Soporte') {
+             showToast("Falta inicializar una o ambas bases de datos. Ejecutando consolidación...", "yellow");
+             startConsolidation();
+           } else {
+             alert("Las bases de datos no han sido inicializadas. Contacta al administrador.");
+           }
+           return;
         }
 
-        rawData = result.data || []; masterDateRef = new Date(0); 
+        const dataCred = (resCred && resCred.data) ? resCred.data : [];
+        const dataPlat = (resPlat && resPlat.data) ? resPlat.data : [];
+        rawData = dataCred.concat(dataPlat);
+        masterDateRef = new Date(0); 
         
         rawData.forEach(item => {
           item.estadoInfo = { name: "Desconocido", iso: null }; item.latNum = null; item.lngNum = null;
@@ -445,24 +461,46 @@
           }
         });
 
-        document.getElementById('lastUpdateText').innerText = result.updatedAt ? `Última actualización: ${result.updatedAt}` : 'Conectado a la base local';
+        const updCred = resCred.updatedAt || 'N/A';
+        const updPlat = resPlat.updatedAt || 'N/A';
+        document.getElementById('lastUpdateText').innerText = `Credicard: ${updCred} | Platco: ${updPlat}`;
         document.getElementById('lblRefDate').innerText = `(Ref: ${masterDateRef.toLocaleDateString('es-VE')})`;
         populatePropiedadFilter(); applyFilters(); document.getElementById('loadingOverlay').style.display = 'none'; 
-      } catch (err) { document.getElementById('loadingOverlay').style.display = 'none'; showToast("Error conectando con la base de datos local.", "red"); }
+      } catch (err) {
+        document.getElementById('loadingOverlay').style.display = 'none';
+        showToast("Error conectando con las bases de datos locales.", "red");
+      }
     }
 
+    // --- CONSOLIDACIÓN EN 2 PASOS (EVITA TIMEOUTS) ---
     async function startConsolidation() {
-      document.getElementById('btnConsolidate').disabled = true; document.getElementById('btnConsolidate').innerText = "Sincronizando...";
-      showToast("🔄 Sincronizando con Google Drive en segundo plano. Puedes seguir usando el dashboard con normalidad.", "blue", 10000);
-      try {
-        let targetUrl = `${API_URL}?action=consolidate&token=${encodeURIComponent(ssoToken)}&t=${Date.now()}`;
-        let response = await fetch(targetUrl, { redirect: 'follow' }); let result = await response.json();
-        if (handleAuthError(result)) return;
+      const btn = document.getElementById('btnConsolidate');
+      btn.disabled = true;
+      btn.innerText = "Sincronizando (1/2)...";
+      showToast("🔄 Paso 1/2: Consolidando Credicard en segundo plano...", "blue", 10000);
 
-        if (result.success) { showToast("✅ Consolidación exitosa. Refrescando pantalla...", "green"); startDataStream(false); } 
-        else { showToast("❌ Error consolidando: " + result.error, "red"); }
-      } catch (e) { showToast("❌ Error de red durante la consolidación.", "red"); }
-      document.getElementById('btnConsolidate').disabled = false; document.getElementById('btnConsolidate').innerText = "Re-escanear y Consolidar";
+      try {
+        const resCred = await fetch(`${API_URL}?action=consolidate&proc=credicard&token=${encodeURIComponent(ssoToken)}&t=${Date.now()}`, { redirect: 'follow' });
+        const dataCred = await resCred.json();
+        if (handleAuthError(dataCred)) return;
+        if (!dataCred.success) throw new Error("Credicard: " + (dataCred.error || "Error desconocido"));
+
+        btn.innerText = "Sincronizando (2/2)...";
+        showToast(`✅ Credicard listo (${fmtNum(dataCred.totalRecords)} equipos). Paso 2/2: Consolidando Platco...`, "blue", 10000);
+
+        const resPlat = await fetch(`${API_URL}?action=consolidate&proc=platco&token=${encodeURIComponent(ssoToken)}&t=${Date.now()}`, { redirect: 'follow' });
+        const dataPlat = await resPlat.json();
+        if (handleAuthError(dataPlat)) return;
+        if (!dataPlat.success) throw new Error("Platco: " + (dataPlat.error || "Error desconocido"));
+
+        showToast(`✅ Consolidación completa (Platco: ${fmtNum(dataPlat.totalRecords)} equipos). Refrescando...`, "green");
+        startDataStream();
+      } catch (e) {
+        showToast("❌ Error durante la consolidación: " + e.message, "red", 10000);
+      } finally {
+        btn.disabled = false;
+        btn.innerText = "Re-escanear y Consolidar";
+      }
     }
 
     // --- CONSULTA EN VIVO TOMS API + FORMATEO DE FECHAS ---
