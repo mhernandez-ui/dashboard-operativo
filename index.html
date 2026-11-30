@@ -465,7 +465,7 @@
       document.getElementById('btnConsolidate').disabled = false; document.getElementById('btnConsolidate').innerText = "Re-escanear y Consolidar";
     }
 
-    // --- CONSULTA EN VIVO TOMS API ---
+    // --- CONSULTA EN VIVO TOMS API + FORMATEO DE FECHAS ---
     async function queryTomsLive() {
       const sn = document.getElementById('searchInput').value.trim();
       const errEl = document.getElementById('tomsLiveError');
@@ -504,6 +504,21 @@
       }
     }
 
+    function formatTomsTimestamp(unixSeconds) {
+      if (!unixSeconds || isNaN(unixSeconds)) return 'N/A';
+      const date = new Date(Number(unixSeconds) * 1000);
+      return date.toLocaleString('es-VE', {
+        timeZone: 'America/Caracas',
+        day: '2-digit',
+        month: '2-digit',
+        year: 'numeric',
+        hour: '2-digit',
+        minute: '2-digit',
+        second: '2-digit',
+        hour12: true
+      });
+    }
+
     function renderTomsLiveCard(result) {
       const cardEl = document.getElementById('tomsLiveCard');
       const gridEl = document.getElementById('tomsLiveGrid');
@@ -513,13 +528,43 @@
       const payload = (result.data && result.data.data) ? result.data.data : result.data;
       gridEl.innerHTML = '';
 
+      const labels = {
+        devSn: 'Serial (SN)',
+        modelName: 'Modelo',
+        orgName: 'Organización',
+        merchantName: 'Comercio / Deployment',
+        onlineStatus: 'Estatus de Conexión',
+        lastRequestTime: 'Última Comunicación',
+        terminalActivationStatus: 'Estatus de Activación',
+        terminalActivationTime: 'Fecha de Activación',
+        merchantBindTime: 'Vinculación a Comercio',
+        operatorBindTime: 'Vinculación a Operador',
+        creTime: 'Fecha de Creación'
+      };
+
       if (payload && typeof payload === 'object') {
         Object.entries(payload).forEach(([key, val]) => {
           if (val === null || val === undefined || val === '') return;
-          const displayVal = (typeof val === 'object') ? JSON.stringify(val) : String(val);
+
+          let displayVal = (typeof val === 'object') ? JSON.stringify(val) : String(val);
+
+          if (key.toLowerCase().endsWith('time') && /^\d{10}$/.test(String(val))) {
+            displayVal = formatTomsTimestamp(val);
+          }
+
+          if (key === 'terminalActivationStatus') {
+            displayVal = val === 1 ? 'Activado (1)' : `No Activado (${val})`;
+          }
+
+          const label = labels[key] || key;
+          const highlightClass = (key === 'onlineStatus' && val === 'Online') ? 'text-green-600' : 'text-gray-800';
+
           const item = document.createElement('div');
           item.className = "bg-gray-50 p-2.5 rounded border border-gray-200";
-          item.innerHTML = `<p class="text-[10px] font-bold text-gray-400 uppercase truncate">${key}</p><p class="text-xs font-semibold text-gray-800 break-words mt-0.5">${displayVal}</p>`;
+          item.innerHTML = `
+            <p class="text-[10px] font-bold text-gray-400 uppercase truncate" title="${key}">${label}</p>
+            <p class="text-xs font-semibold ${highlightClass} break-words mt-0.5">${displayVal}</p>
+          `;
           gridEl.appendChild(item);
         });
       }
